@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Svitovyd</title>
+<link rel="stylesheet" href="/ui/style.css">
+<link rel="stylesheet" id="theme-link" disabled>
+<script>
+  // the theme before the first paint: no flash of the default colours
+  (function () {
+    var t = '';
+    try { t = localStorage.getItem('svitovyd-theme') || ''; } catch (e) {}
+    var q = new URLSearchParams(location.search).get('theme');
+    if (q !== null) { t = q === 'svitovyd' ? '' : q; try { localStorage.setItem('svitovyd-theme', t); } catch (e) {} }
+    if (t) { var l = document.getElementById('theme-link'); l.href = '/ui/themes/' + t + '.css'; l.disabled = false;
+             document.documentElement.setAttribute('data-theme', t); }
+  })();
+</script>
+<script src="/ui/i18n.js"></script>
+<script src="/ui/lang/en.js"></script>
+<script src="/ui/lang/uk.js"></script>
+<script src="/ui/lang/de.js"></script>
+<script src="/ui/lang/fr.js"></script>
+<script src="/ui/lang/es.js"></script>
+<script src="/ui/lang/pt.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">🗺️</span> Svitovyd <small data-i18n="tagline">project map, no LLM</small></div>
+  <nav>
+    <button class="tab active" data-tab="map" data-i18n="tab_map">Map</button>
+    <button class="tab" data-tab="task" data-i18n="tab_task">Task</button>
+    <button class="tab" data-tab="find" data-i18n="tab_find">Find</button>
+    <button class="tab" data-tab="paths" data-i18n="tab_paths">Paths</button>
+    <button class="tab" data-tab="keywords" data-i18n="tab_keywords">Keywords</button>
+    <button class="tab" data-tab="health" data-i18n="tab_health">Health</button>
+    <button class="tab" data-tab="maps" data-i18n="tab_maps">Maps</button>
+  </nav>
+  <select id="map-select" data-i18n-title="map_title"></select>
+  <select id="theme" data-i18n-title="theme_title"></select>
+  <select id="lang" data-i18n-title="lang_title"></select>
+  <button id="refresh" class="small" data-i18n-title="refresh_title">⟳</button>
+</header>
+<div class="scope">
+  <div class="row" style="margin:4px 0">
+    <span id="scope" class="dim"></span>
+    <span class="kindbar" id="kindbar" data-i18n-title="kinds_title">
+      <span class="dim" data-i18n="links_of">links:</span>
+      <label data-k="import"><input type="checkbox" value="import" checked>import</label>
+      <label data-k="call"><input type="checkbox" value="call" checked>call</label>
+      <label data-k="ref"><input type="checkbox" value="ref" checked>ref</label>
+      <label data-k="expr"><input type="checkbox" value="expr">expr</label>
+    </span>
+  </div>
+</div>
+
+<main>
+  <!-- MAP -->
+  <section id="tab-map" class="panel active">
+    <div class="row filters">
+      <label data-i18n-title="m_min_title"><span data-i18n="m_min">links ≥</span> <input id="m-min" type="number" min="1" value="1"></label>
+      <label data-i18n-title="m_per_title"><span data-i18n="m_per">edges per node</span> <input id="m-per" type="number" min="1" max="30" value="6"></label>
+      <button id="m-go" class="primary" data-i18n="show">Show</button>
+      <button id="m-clear-hl" class="small" hidden data-i18n="clear_hl">clear highlight</button>
+      <span id="m-status" class="dim"></span>
+    </div>
+    <div id="m-crumbs" class="crumbs"></div>
+    <div class="map-wrap">
+      <div class="chart map" id="m-chart"></div>
+      <aside id="m-side" class="map-side"><p class="dim" data-i18n="m_hint"></p></aside>
+    </div>
+    <div id="m-legend" class="legend"></div>
+    <div id="m-tables"></div>
+    <details class="guide">
+      <summary data-i18n="map_guide_t">How the map is drawn</summary>
+      <p data-i18n-html="map_guide_1"></p>
+      <p data-i18n-html="map_guide_2"></p>
+    </details>
+  </section>
+
+  <!-- TASK: a task text -> files, through keyword extract -->
+  <section id="tab-task" class="panel">
+    <h2 data-i18n="task_t">Which files a task is about</h2>
+    <textarea id="s-text" rows="5" data-i18n-ph="task_ph"></textarea>
+    <div class="row">
+      <label><span data-i18n="task_top">files</span> <input id="s-top" type="number" min="5" max="200" value="20"></label>
+      <button id="s-go" class="primary" data-i18n="task_btn">Search</button>
+      <span id="s-status" class="dim"></span>
+    </div>
+    <div id="s-out"></div>
+    <details class="guide">
+      <summary data-i18n="task_guide_t">How the search works</summary>
+      <p data-i18n-html="task_guide_1"></p>
+    </details>
+  </section>
+
+  <!-- FIND -->
+  <section id="tab-find" class="panel">
+    <div class="row">
+      <input id="f-query" style="flex:1;min-width:0" data-i18n-ph="find_ph">
+      <button id="f-go" class="primary" data-i18n="find_btn">Find</button>
+      <span id="f-status" class="dim"></span>
+    </div>
+    <div id="f-out"></div>
+    <details class="guide" open>
+      <summary data-i18n="find_guide_t">Filter syntax</summary>
+      <table class="guide-t">
+        <tr><th data-i18n="th_token">token</th><th data-i18n="th_means">means</th></tr>
+        <tr><td><code>term</code></td><td data-i18n="find_t_term"></td></tr>
+        <tr><td><code>!term</code></td><td data-i18n="find_t_not"></td></tr>
+        <tr><td><code>\term</code></td><td data-i18n="find_t_child"></td></tr>
+        <tr><td><code>\!term</code></td><td data-i18n="find_t_notchild"></td></tr>
+        <tr><td><code>-term</code></td><td data-i18n="find_t_show"></td></tr>
+        <tr><td><code>-!term</code></td><td data-i18n="find_t_hide"></td></tr>
+        <tr><td><code>+term</code></td><td data-i18n="find_t_must"></td></tr>
+      </table>
+    </details>
+  </section>
+
+  <!-- PATHS: trace / deps -->
+  <section id="tab-paths" class="panel">
+    <div class="row filters">
+      <input id="p-ident" style="flex:1;min-width:200px" data-i18n-ph="p_ident_ph">
+      <label><span data-i18n="p_direction">direction</span> <select id="p-dir">
+        <option value="trace" data-i18n="p_trace">trace — who refers to it</option>
+        <option value="deps" data-i18n="p_deps">deps — what it refers to</option></select></label>
+      <label><span data-i18n="p_depth">depth</span> <input id="p-depth" type="number" min="1" max="16" value="4"></label>
+      <button id="p-go" class="primary" data-i18n="show">Show</button>
+      <span id="p-status" class="dim"></span>
+    </div>
+    <div id="p-out"></div>
+    <p class="help" data-i18n-html="paths_help"></p>
+  </section>
+
+  <!-- KEYWORDS -->
+  <section id="tab-keywords" class="panel">
+    <h2 data-i18n="kw_extract_t">Identifiers of a task that exist in the code</h2>
+    <textarea id="k-text" rows="4" data-i18n-ph="kw_text_ph"></textarea>
+    <div class="row">
+      <label><span data-i18n="kw_mode">match</span> <select id="k-mode">
+        <option value="exact" data-i18n="kw_exact">exact name</option>
+        <option value="fuzzy" data-i18n="kw_fuzzy">by parts (camelCase / snake_case)</option>
+        <option value="like" data-i18n="kw_like">substring</option></select></label>
+      <button id="k-go" class="primary" data-i18n="kw_extract_btn">Extract</button>
+      <button id="k-index" class="small" data-i18n="kw_index_btn">Build keyword index</button>
+      <span id="k-status" class="dim"></span>
+    </div>
+    <div id="k-out"></div>
+    <h2 data-i18n="kw_top_t">Most referred-to identifiers</h2>
+    <div class="row">
+      <label>top <input id="k-k" type="number" min="5" max="500" value="50"></label>
+      <button id="k-top" class="primary" data-i18n="show">Show</button>
+      <span id="k-top-status" class="dim"></span>
+    </div>
+    <div id="k-top-out"></div>
+  </section>
+
+  <!-- HEALTH: sym + idiff -->
+  <section id="tab-health" class="panel">
+    <div class="row">
+      <label><span data-i18n="sym_k">hotspots</span> <input id="h-k" type="number" min="1" max="50" value="10"></label>
+      <button id="h-go" class="primary" data-i18n="show">Show</button>
+      <span id="h-status" class="dim"></span>
+    </div>
+    <div id="h-out"></div>
+    <h2 data-i18n="idiff_t">Drift since an earlier snapshot</h2>
+    <div class="row">
+      <input id="i-prev" style="flex:1;min-width:0" data-i18n-ph="idiff_ph">
+      <button id="i-go" class="primary" data-i18n="compare">Compare</button>
+      <span id="i-status" class="dim"></span>
+    </div>
+    <div id="i-out"></div>
+    <details class="guide">
+      <summary data-i18n="health_guide_t">What these numbers mean</summary>
+      <p data-i18n-html="health_guide_1"></p>
+      <p data-i18n-html="health_guide_2"></p>
+    </details>
+  </section>
+
+  <!-- MAPS -->
+  <section id="tab-maps" class="panel">
+    <div id="maps-list"></div>
+    <h2 data-i18n="open_t">Open a map</h2>
+    <div class="row">
+      <input id="o-path" style="flex:1;min-width:0" data-i18n-ph="open_ph">
+      <button id="o-go" class="primary" data-i18n="open">Open</button>
+    </div>
+    <h2 data-i18n="build_t">Build a map</h2>
+    <div class="row">
+      <input id="b-folder" style="flex:1;min-width:0" data-i18n-ph="build_ph">
+      <label><span data-i18n="b_depth">depth</span> <select id="b-depth"><option value="2" selected>2</option><option value="3">3</option></select></label>
+      <button id="b-go" class="primary" data-i18n="build">Build</button>
+    </div>
+    <pre id="job-log" class="log" hidden></pre>
+    <p class="help" data-i18n-html="maps_help"></p>
+  </section>
+</main>
+<script>applyLang();</script>
+<script src="/ui/app.js"></script>
+<script src="/ui/map.js"></script>
+</body>
+</html>

@@ -487,6 +487,19 @@ def keywords_map(map_path: str, k: int = 50, plain: bool = False) -> str:
 
 # ── symmetry ─────────────────────────────────────────────────────────────────────
 
+def search_report(r: dict) -> str:
+    """graph.files_for_text's answer as text (CLI `svitovyd search`, MCP map_search): the words that
+    led into the code, then the files with the identifiers they define."""
+    if not r['words']:
+        return '(no word of the text names an identifier the code defines)'
+    out = ['words -> code: ' + ', '.join(
+        f"{w['word']} ({w['identifiers']} id / {w['files']} files)" for w in r['words'][:12])]
+    width = max(len(x['file']) for x in r['files'])
+    for i, x in enumerate(r['files'], 1):
+        out.append(f"{i:>3}. {x['file']:<{width}}  {x['score']:7.2f}  {', '.join(x['names'])}")
+    return '\n'.join(out)
+
+
 def sym_report(map_path: str, k: int = 5) -> str:
     """Asymmetry and cohesion health report."""
     defines_map, links_map = parse_map(map_path)

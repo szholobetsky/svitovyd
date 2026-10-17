@@ -1,8 +1,10 @@
 """svitovyd CLI entry point.
 
 Usage:
+  svitovyd ui    [--port 8097] [--host 127.0.0.1] [--map FILE] [--root FOLDER] [--gradio]
   svitovyd index [path] [depth] [--out FILE] [--stdout]
   svitovyd find  [tokens ...] [--map FILE]
+  svitovyd search <task text | file> [--top N] [--json] [--map FILE]
   svitovyd trace <identifier>  [--map FILE]
   svitovyd deps  <identifier>  [--map FILE]
   svitovyd sym   [--k N]       [--map FILE]
@@ -50,6 +52,13 @@ def main():
     p_find.add_argument('query', nargs=argparse.REMAINDER,
                         help='Filter tokens: term  !term  \\term  \\!term  -term  -!term')
     _map_path_arg(p_find)
+
+    # search
+    p_search = sub.add_parser('search', help='Task text -> the files that define what it names (keywords first)')
+    p_search.add_argument('text', nargs='+', help='Task title and description, or a path to a file holding it')
+    p_search.add_argument('--top', type=int, default=10, help='Files to show (default: 10)')
+    p_search.add_argument('--json', action='store_true', help='Machine-readable output')
+    _map_path_arg(p_search)
 
     # trace
     p_trace = sub.add_parser('trace', help='BFS backwards: who calls this identifier?')
@@ -104,13 +113,18 @@ def main():
     _map_path_arg(p_idiff)
 
     # ui
-    p_ui = sub.add_parser('ui', help='Start Gradio web UI')
-    p_ui.add_argument('--port', type=int, default=7860)
-    p_ui.add_argument('--host', default='0.0.0.0')
+    p_ui = sub.add_parser('ui', help='Start the web UI (Flask; --gradio for the older Gradio UI)')
+    p_ui.add_argument('--port', type=int, default=None, help='Port (default 8097; Gradio 7860)')
+    p_ui.add_argument('--host', default=None,
+                      help='Address to listen on (default 127.0.0.1; 0.0.0.0 to open it to other devices)')
     p_ui.add_argument('--map', metavar='FILE', default=DEFAULT_MAP,
                       help=f'Map file to open (default: {DEFAULT_MAP})')
-    p_ui.add_argument('--lang',  default=None, help='UI language (en/uk; default from config)')
-    p_ui.add_argument('--theme', default=None, help='UI theme (Monochrome/Soft/Glass/Ocean/Default)')
+    p_ui.add_argument('--root', metavar='FOLDER', default=None,
+                      help='Folder to look for maps under (default: current directory)')
+    p_ui.add_argument('--gradio', action='store_true',
+                      help='The older Gradio UI (needs: pip install svitovyd[gradio])')
+    p_ui.add_argument('--lang',  default=None, help='Gradio UI language (en/uk; default from config)')
+    p_ui.add_argument('--theme', default=None, help='Gradio UI theme (Monochrome/Soft/Glass/Ocean/Default)')
 
     # about
     sub.add_parser('about', help='Show version and authorship')
@@ -150,6 +164,11 @@ def main():
 
         lines = map_text.count('\n') + 1
         print(f"[svitovyd] {lines} lines → {out_path}", file=sys.stderr)
+        try:                                      # remembered machine-wide: the web UI lists it from anywhere
+            from .server import _remember
+            _remember(out_path)
+        except Exception:
+            pass
 
         if args.stdout:
             print(map_text)
@@ -166,6 +185,24 @@ def main():
             print(f'\n[svitovyd] {len(hits)} match(es)', file=sys.stderr)
         else:
             print(f'[svitovyd] no matches for: {query}', file=sys.stderr)
+            sys.exit(1)
+
+    elif args.cmd == 'search':
+        import json as _json
+        from . import graph as G
+        from .query import search_report
+        _require_map(args.map)
+        text = ' '.join(args.text)
+        if len(args.text) == 1 and os.path.isfile(text):
+            with open(text, encoding='utf-8', errors='replace') as f:
+                text = f.read()
+        # the map only: common English words are skipped from a built-in list (no task history here)
+        r = G.files_for_text(G.load(args.map), text, max(1, args.top))
+        if args.json:
+            print(_json.dumps(r, ensure_ascii=False, indent=1))
+        else:
+            print(search_report(r))
+        if not r['files']:
             sys.exit(1)
 
     elif args.cmd == 'trace':
@@ -238,12 +275,22 @@ def main():
         mcp_main()
 
     elif args.cmd == 'ui':
-        from .ui import main as ui_main, _load_config
-        cfg   = _load_config()
-        lang  = args.lang  or cfg.get("lang",  "en")
-        theme = args.theme or cfg.get("theme", "Monochrome")
-        ui_main(port=args.port, host=args.host, map_path=args.map,
-                lang=lang, theme=theme)
+        if args.gradio:
+            try:
+                import gradio  # noqa: F401
+            except ImportError:
+                print("error: the Gradio UI needs gradio — pip install svitovyd[gradio]", file=sys.stderr)
+                sys.exit(1)
+            from .ui import main as ui_main, _load_config
+            cfg   = _load_config()
+            lang  = args.lang  or cfg.get("lang",  "en")
+            theme = args.theme or cfg.get("theme", "Monochrome")
+            ui_main(port=args.port or 7860, host=args.host or '0.0.0.0', map_path=args.map,
+                    lang=lang, theme=theme)
+        else:
+            from .server import serve
+            serve(host=args.host or '127.0.0.1', port=args.port or 8097,
+                  map_path=args.map, start=args.root)
 
     elif args.cmd == 'about':
         print("svitovyd — Project map builder and structural query tool")
