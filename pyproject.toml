@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "svitovyd"
-version = "0.1.9"
+version = "0.1.10"
 description = "Project map builder and structural query tool — index, find, trace, deps, idiff"
 requires-python = ">=3.10"
 license = "MIT"
