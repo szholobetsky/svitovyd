@@ -1,7 +1,7 @@
 """svitovyd CLI entry point.
 
 Usage:
-  svitovyd ui    [--port 8097] [--host 127.0.0.1] [--map FILE] [--root FOLDER] [--gradio]
+  svitovyd ui    [--port 8097] [--bind 127.0.0.1] [--map FILE] [--root FOLDER]
   svitovyd index [path] [depth] [--out FILE] [--stdout]
   svitovyd find  [tokens ...] [--map FILE]
   svitovyd search <task text | file> [--top N] [--json] [--map FILE]
@@ -16,12 +16,14 @@ import argparse
 import os
 import sys
 
-DEFAULT_MAP = os.path.join('.svitovyd', 'map.txt')
+from . import layout
+
+DEFAULT_MAP = os.path.join('.svitovyd', '<name>', 'map.txt')     # for the help: the folder's map (layout.py)
 
 
 def _map_path_arg(p):
-    p.add_argument('--map', metavar='FILE', default=DEFAULT_MAP,
-                   help=f'Map file (default: {DEFAULT_MAP})')
+    p.add_argument('--map', metavar='FILE', default=None,
+                   help=f'Map file (default: {DEFAULT_MAP}, <name> = the folder\'s name or the only map)')
 
 
 def main():
@@ -42,8 +44,10 @@ def main():
     p_idx.add_argument('-d', '--depth-flag', type=int, default=None,
                        dest='depth_flag', metavar='N',
                        help='Depth (alias for positional depth argument)')
+    p_idx.add_argument('--name', default=None,
+                       help='the map\'s name: <path>/.svitovyd/<name>/map.txt (default: the folder\'s name)')
     p_idx.add_argument('--out', metavar='FILE',
-                       help=f'Output file (default: {DEFAULT_MAP})')
+                       help=f'Output file (default: <path>/{DEFAULT_MAP})')
     p_idx.add_argument('--stdout', action='store_true',
                        help='Also print map to stdout')
 
@@ -113,18 +117,14 @@ def main():
     _map_path_arg(p_idiff)
 
     # ui
-    p_ui = sub.add_parser('ui', help='Start the web UI (Flask; --gradio for the older Gradio UI)')
-    p_ui.add_argument('--port', type=int, default=None, help='Port (default 8097; Gradio 7860)')
-    p_ui.add_argument('--host', default=None,
-                      help='Address to listen on (default 127.0.0.1; 0.0.0.0 to open it to other devices)')
-    p_ui.add_argument('--map', metavar='FILE', default=DEFAULT_MAP,
+    p_ui = sub.add_parser('ui', help='Start the web UI')
+    p_ui.add_argument('--port', type=int, default=None, help='Port (default 8097)')
+    p_ui.add_argument('--bind', dest='bind', default=None, metavar='ADDR',
+                      help="where to listen: 127.0.0.1 = this computer only (default), 0.0.0.0 = the network; else \"bind\" in ~/.svitovyd/config.json")
+    p_ui.add_argument('--map', metavar='FILE', default=None,
                       help=f'Map file to open (default: {DEFAULT_MAP})')
     p_ui.add_argument('--root', metavar='FOLDER', default=None,
                       help='Folder to look for maps under (default: current directory)')
-    p_ui.add_argument('--gradio', action='store_true',
-                      help='The older Gradio UI (needs: pip install svitovyd[gradio])')
-    p_ui.add_argument('--lang',  default=None, help='Gradio UI language (en/uk; default from config)')
-    p_ui.add_argument('--theme', default=None, help='Gradio UI theme (Monochrome/Soft/Glass/Ocean/Default)')
 
     # about
     sub.add_parser('about', help='Show version and authorship')
@@ -132,12 +132,15 @@ def main():
     # serve (MCP)
     p_srv = sub.add_parser('serve', help='Start MCP server (stdio or HTTP/SSE)')
     p_srv.add_argument('--http', action='store_true')
-    p_srv.add_argument('--host', default='0.0.0.0')
+    p_srv.add_argument('--bind', dest='bind', default=None, metavar='ADDR',
+                       help='where --http listens: 127.0.0.1 (default), 0.0.0.0 = the network; else "bind" in ~/.svitovyd/config.json')
     p_srv.add_argument('--port', type=int, default=8766)
     p_srv.add_argument('--map-file', default=None,
                        help='Default map file for all MCP tools')
 
     args = parser.parse_args()
+    if getattr(args, 'map', 'unset') is None:              # the folder's own map (layout.find_map)
+        args.map = layout.default_map('.')
 
     if args.cmd == 'index':
         from .indexer import build_map
@@ -151,10 +154,9 @@ def main():
 
         if args.out:
             out_path = args.out
-        else:
-            svitovyd_dir = os.path.join(root, '.svitovyd')
-            os.makedirs(svitovyd_dir, exist_ok=True)
-            out_path = os.path.join(svitovyd_dir, 'map.txt')
+        else:                                             # <root>/.svitovyd/<name>/map.txt
+            out_path = layout.map_path(root, args.name)
+        os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
 
         print(f"[svitovyd] scanning {root} (depth {depth}) ...", file=sys.stderr)
         map_text = build_map(root, depth, map_path=out_path)
@@ -267,7 +269,7 @@ def main():
     elif args.cmd == 'serve':
         argv = ['svitovyd-mcp']
         if args.http:
-            argv += ['--http', '--host', args.host, '--port', str(args.port)]
+            argv += ['--http', '--port', str(args.port)] + (['--bind', args.bind] if args.bind else [])
         if args.map_file:
             argv += ['--map-file', args.map_file]
         sys.argv = argv
@@ -275,22 +277,9 @@ def main():
         mcp_main()
 
     elif args.cmd == 'ui':
-        if args.gradio:
-            try:
-                import gradio  # noqa: F401
-            except ImportError:
-                print("error: the Gradio UI needs gradio — pip install svitovyd[gradio]", file=sys.stderr)
-                sys.exit(1)
-            from .ui import main as ui_main, _load_config
-            cfg   = _load_config()
-            lang  = args.lang  or cfg.get("lang",  "en")
-            theme = args.theme or cfg.get("theme", "Monochrome")
-            ui_main(port=args.port or 7860, host=args.host or '0.0.0.0', map_path=args.map,
-                    lang=lang, theme=theme)
-        else:
-            from .server import serve
-            serve(host=args.host or '127.0.0.1', port=args.port or 8097,
-                  map_path=args.map, start=args.root)
+        from .server import serve
+        serve(host=args.bind, port=args.port or 8097,
+              map_path=args.map, start=args.root)
 
     elif args.cmd == 'about':
         print("svitovyd — Project map builder and structural query tool")

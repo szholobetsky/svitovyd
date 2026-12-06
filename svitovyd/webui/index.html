@@ -36,6 +36,7 @@
     <button class="tab" data-tab="keywords" data-i18n="tab_keywords">Keywords</button>
     <button class="tab" data-tab="health" data-i18n="tab_health">Health</button>
     <button class="tab" data-tab="maps" data-i18n="tab_maps">Maps</button>
+    <button class="tab" data-tab="export" data-i18n="tab_export">Export</button>
   </nav>
   <select id="map-select" data-i18n-title="map_title"></select>
   <select id="theme" data-i18n-title="theme_title"></select>
@@ -195,9 +196,13 @@
     <pre id="job-log" class="log" hidden></pre>
     <p class="help" data-i18n-html="maps_help"></p>
   </section>
+  <!-- EXPORT: drawn by /transfer.js (transfer.py) -->
+  <section id="tab-export" class="panel"><div id="transfer"></div></section>
 </main>
 <script>applyLang();</script>
 <script src="/ui/app.js"></script>
 <script src="/ui/map.js"></script>
+<script src="/transfer.js" defer></script>
+<script src="/netguard.js" defer></script>  <!-- password + network warning (netguard.py) -->
 </body>
 </html>

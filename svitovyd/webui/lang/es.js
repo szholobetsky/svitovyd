@@ -1,7 +1,7 @@
 I18N.es = {
   // header, scope
   tagline: 'mapa del proyecto, sin LLM',
-  tab_map: 'Mapa', tab_find: 'Buscar', tab_paths: 'Caminos', tab_keywords: 'Palabras clave', tab_health: 'Salud', tab_maps: 'Mapas',
+  tab_map: 'Mapa', tab_find: 'Buscar', tab_paths: 'Caminos', tab_keywords: 'Palabras clave', tab_health: 'Salud', tab_maps: 'Mapas', tab_export: 'Exportar',
   map_title: 'Mapa: cada página trabaja solo con este mapa', theme_title: 'Tema — los mismos temas que vyrii, alkonost y gamayun',
   lang_title: 'Idioma', refresh_title: 'Buscar mapas de nuevo', theme_auto: 'Svitovyd (auto)',
   select_map: 'Elegir mapa…',

@@ -19,7 +19,7 @@ folder the UI was started in (any .svitovyd/*.txt that is a svitovyd map), remem
   POST /api/keyword_index {map}                         build keyword.txt next to the map
   POST /api/sym         {map, k, kinds}                 asymmetry and cohesion
   POST /api/idiff       {map, prev}                     drift between two snapshots
-  POST /api/index       {folder, depth}                 build .svitovyd/map.txt  -> {job}
+  POST /api/index       {folder, depth, name}           build .svitovyd/<name>/map.txt  -> {job}
   GET  /api/jobs/<id>                                   {status, log, error, map}
   GET  /api/download?map=&what=map|keywords
 """
@@ -31,10 +31,13 @@ import threading
 import traceback
 import uuid
 from pathlib import Path
+from urllib.parse import quote
 
 from flask import Flask, jsonify, request, send_file, send_from_directory
 
 from . import graph as G
+from . import transfer
+from .netguard import Guard
 
 UI_DIR = Path(__file__).parent / "webui"
 HOME = Path.home() / ".svitovyd"
@@ -77,10 +80,12 @@ def _discover(start, max_depth=4) -> list:
             dirnames[:] = []
         dirnames[:] = [d for d in dirnames if d == ".svitovyd" or (d not in SKIP and not d.startswith("."))]
         if os.path.basename(dirpath) == ".svitovyd":
-            for f in sorted(os.listdir(dirpath)):
-                p = os.path.join(dirpath, f)
-                if f.endswith(".txt") and f != "keyword.txt" and _is_map(p):
-                    found.append(p)
+            # a project's own map (.svitovyd/map.txt) and the projects kept here (.svitovyd/<name>/map.txt)
+            for sub_dir in [dirpath] + [os.path.join(dirpath, d) for d in sorted(dirnames)]:
+                for f in sorted(os.listdir(sub_dir)):
+                    p = os.path.join(sub_dir, f)
+                    if f.endswith(".txt") and f != "keyword.txt" and _is_map(p):
+                        found.append(p)
             dirnames[:] = []
     return found
 
@@ -94,7 +99,11 @@ def _describe(p):
     except OSError:
         pass
     st = os.stat(p)
-    name = os.path.basename(root.rstrip("\\/")) or os.path.basename(os.path.dirname(os.path.dirname(p)))
+    parent = os.path.dirname(os.path.abspath(p))
+    if os.path.basename(parent) != ".svitovyd" and os.path.basename(os.path.dirname(parent)) == ".svitovyd":
+        name = os.path.basename(parent)                    # .svitovyd/<name>/map.txt: a project kept by name
+    else:
+        name = os.path.basename(root.rstrip("\\/")) or os.path.basename(os.path.dirname(parent))
     return {"map": os.path.abspath(p), "root": root, "name": name, "file": os.path.basename(p),
             "size": st.st_size, "mtime": int(st.st_mtime),
             "keywords": os.path.isfile(os.path.join(os.path.dirname(p), "keyword.txt"))}
@@ -131,6 +140,7 @@ def _start_job(fn):
 
 def create_app():
     app = Flask(__name__, static_folder=None)
+    Guard("svitovyd", lambda: HOME).install(app)    # password + network warning
 
     @app.errorhandler(ValueError)
     @app.errorhandler(FileNotFoundError)
@@ -160,7 +170,8 @@ def create_app():
         b = request.get_json(silent=True) or {}
         p = (b.get("map") or "").strip().strip('"')
         if os.path.isdir(p):
-            p = os.path.join(p, ".svitovyd", "map.txt")
+            from .layout import find_map
+            p = find_map(p) or os.path.join(p, ".svitovyd", "<name>", "map.txt")
         if not os.path.isfile(p) or not _is_map(p):
             raise ValueError(f"not a svitovyd map: {p}")
         _remember(p)
@@ -271,7 +282,8 @@ def create_app():
         if not os.path.isdir(folder):
             raise ValueError(f"not a folder: {folder}")
         depth = max(2, min(3, int(b.get("depth", 2))))
-        out = os.path.join(folder, ".svitovyd", "map.txt")
+        from .layout import map_path
+        out = map_path(folder, (b.get("name") or "").strip() or None)     # <folder>/.svitovyd/<name>/map.txt
 
         def run(job):
             job["log"].append(f"scanning {folder} (depth {depth}) …")
@@ -299,16 +311,77 @@ def create_app():
             if not os.path.isfile(p):
                 raise ValueError("no keyword.txt yet")
             return send_file(p, as_attachment=True, download_name="keyword.txt")
+        if request.args.get("what") == "zip":                  # the Export tab: map + keyword.txt
+            d = _describe(idx.path)
+            kw = os.path.join(os.path.dirname(idx.path), "keyword.txt")
+            import io, zipfile
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+                zf.write(idx.path, arcname=f"{d['name']}/map.txt")
+                if os.path.isfile(kw):
+                    zf.write(kw, arcname=f"{d['name']}/keyword.txt")
+            buf.seek(0)
+            return send_file(buf, as_attachment=True, download_name=f"{d['name']}.svitovyd.zip",
+                             mimetype="application/zip")
         return send_file(idx.path, as_attachment=True, download_name=os.path.basename(idx.path))
 
+    # ── Export tab (transfer.py): maps to download; a zip (or a bare map) into <start>/<name>/.svitovyd
+    def _known_maps():
+        seen, out = set(), []
+        for p in _read_registry() + _discover(_start):
+            a = os.path.abspath(p)
+            if a not in seen and os.path.isfile(a) and _is_map(a):
+                seen.add(a)
+                out.append(_describe(a))
+        return out
+
+    def _transfer_list():
+        items = [{"label": m["name"], "detail": f"{m['size'] // 1024} KB" + (" + keywords" if m["keywords"] else "")
+                  + f" · {m['map']}", "url": f"/api/download?what=zip&map={quote(m['map'])}"} for m in _known_maps()]
+        return {"items": items, "accept": ".zip,.txt",
+                "targets": [{"value": "start", "label": f"{_start}{os.sep}.svitovyd{os.sep}<name>"}]}
+
+    def _transfer_import(data, filename, target, name):
+        if not _start:
+            raise ValueError("the UI has no start folder")
+        if data[:2] == b"PK":
+            top = transfer.top_folder(data)
+            if not top:
+                raise ValueError("the zip should hold one map folder (as Export makes it)")
+            name = transfer.safe_name(name or top, "project name")
+            dest = Path(transfer.inside(_start, os.path.join(".svitovyd", name)))      # <start>/.svitovyd/<name>
+            transfer.unpack(data, dest, strip_top=top, require=("map.txt",))
+        else:                                                  # a bare map.txt
+            if not data.startswith(b"# svitovyd map"):
+                raise ValueError("neither a zip nor a svitovyd map")
+            name = transfer.safe_name(name or Path(filename).stem, "project name")
+            dest = Path(transfer.inside(_start, os.path.join(".svitovyd", name)))
+            if dest.exists():
+                raise ValueError(f"already exists, nothing overwritten: {dest}")
+            dest.mkdir(parents=True)
+            (dest / "map.txt").write_bytes(data)
+        mp = dest / "map.txt"
+        if not _is_map(mp):
+            import shutil
+            shutil.rmtree(dest, ignore_errors=True)
+            raise ValueError("the map.txt in the zip is not a svitovyd map")
+        _remember(str(mp))
+        return {"path": str(mp)}
+
+    transfer.install(app, "svitovyd", _transfer_list, _transfer_import)
     return app
 
 
-def serve(host="127.0.0.1", port=8097, map_path=None, start=None):
+def serve(host=None, port=8097, map_path=None, start=None):
+    """host: --bind; None = "bind" in ~/.svitovyd/config.json, else 127.0.0.1."""
     global _start
+    host = Guard("svitovyd", lambda: HOME).bind(host)
     _start = os.path.abspath(start or os.getcwd())
     if map_path and os.path.isfile(map_path) and _is_map(map_path):
         _remember(map_path)
     from waitress import serve as waitress_serve
     print(f"svitovyd UI: http://{'127.0.0.1' if host in ('0.0.0.0', '') else host}:{port}/")
-    waitress_serve(create_app(), host=host, port=port, threads=8)
+    app = create_app()
+    app.config["NETGUARD_BIND"] = host
+    Guard("svitovyd", lambda: HOME).startup_note(host, port)
+    waitress_serve(app, host=host, port=port, threads=8)

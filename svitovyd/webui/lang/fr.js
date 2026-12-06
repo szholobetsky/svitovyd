@@ -1,7 +1,7 @@
 I18N.fr = {
   // header, scope
   tagline: 'carte du projet, sans LLM',
-  tab_map: 'Carte', tab_find: 'Recherche', tab_paths: 'Chemins', tab_keywords: 'Mots-clés', tab_health: 'Santé', tab_maps: 'Cartes',
+  tab_map: 'Carte', tab_find: 'Recherche', tab_paths: 'Chemins', tab_keywords: 'Mots-clés', tab_health: 'Santé', tab_maps: 'Cartes', tab_export: 'Export',
   map_title: 'Carte : chaque page travaille uniquement sur cette carte', theme_title: 'Thème — les mêmes thèmes que vyrii, alkonost et gamayun',
   lang_title: 'Langue', refresh_title: 'Rechercher à nouveau les cartes', theme_auto: 'Svitovyd (auto)',
   select_map: 'Choisir une carte…',

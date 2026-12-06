@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,6 +7,7 @@ name = "svitovyd"
 version = "0.1.9"
 description = "Project map builder and structural query tool — index, find, trace, deps, idiff"
 requires-python = ">=3.10"
+license = "MIT"
 readme = {file = "README.md", content-type = "text/markdown"}
 dependencies = [
     "tqdm>=4.60",
@@ -22,7 +23,6 @@ Repository = "https://github.com/szholobetsky/svitovyd"
 mcp  = ["mcp>=1.0"]
 http = ["mcp>=1.0", "uvicorn>=0.24"]
 ui     = []                  # kept so `pip install svitovyd[ui]` still works: the web UI is built in now
-gradio = ["gradio>=4.0"]     # the older Gradio UI: svitovyd ui --gradio
 
 [project.scripts]
 svitovyd     = "svitovyd.cli:main"

@@ -1,7 +1,7 @@
 I18N.en = {
   // header, scope
   tagline: 'project map, no LLM',
-  tab_map: 'Map', tab_find: 'Find', tab_paths: 'Paths', tab_keywords: 'Keywords', tab_health: 'Health', tab_maps: 'Maps',
+  tab_map: 'Map', tab_find: 'Find', tab_paths: 'Paths', tab_keywords: 'Keywords', tab_health: 'Health', tab_maps: 'Maps', tab_export: 'Export',
   map_title: 'Map: every page works on this map only', theme_title: 'Theme — the same themes as vyrii, alkonost and gamayun',
   lang_title: 'Language', refresh_title: 'Look for maps again', theme_auto: 'Svitovyd (auto)',
   select_map: 'Select map…',

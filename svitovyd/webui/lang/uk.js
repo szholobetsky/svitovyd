@@ -1,7 +1,7 @@
 I18N.uk = {
   // header, scope
   tagline: 'карта проєкту, без LLM',
-  tab_map: 'Карта', tab_find: 'Пошук', tab_paths: 'Шляхи', tab_keywords: 'Ключові слова', tab_health: 'Здоров\'я', tab_maps: 'Карти',
+  tab_map: 'Карта', tab_find: 'Пошук', tab_paths: 'Шляхи', tab_keywords: 'Ключові слова', tab_health: 'Здоров\'я', tab_maps: 'Карти', tab_export: 'Експорт',
   map_title: 'Карта: кожна сторінка працює лише з цією картою', theme_title: 'Тема — ті самі теми, що у вирію, алконоста й гамаюна',
   lang_title: 'Мова', refresh_title: 'Пошукати карти знову', theme_auto: 'Світовид (авто)',
   select_map: 'Оберіть карту…',

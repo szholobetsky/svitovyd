@@ -4,7 +4,7 @@ Stdio (local):
   svitovyd-mcp
 
 HTTP/SSE (LAN):
-  svitovyd-mcp --http --port 8766 --host 0.0.0.0
+  svitovyd-mcp --http --port 8766 --bind 0.0.0.0
   pip install svitovyd[http]
 
 Connect from Claude Code / opencode / nanocoder / 1bcoder:
@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
@@ -23,8 +24,9 @@ from .query import find_map, trace_map, deps_map, sym_report, idiff_report
 
 mcp = FastMCP("svitovyd")
 
-_DEFAULT_MAP = ".svitovyd/map.txt"
-_MAP_FILE: str = _DEFAULT_MAP   # overridable via --map-file at startup
+from . import layout
+
+_MAP_FILE: str | None = None    # overridable via --map-file at startup; else the folder's map (layout.py)
 
 
 # ── tools ──────────────────────────────────────────────────────────────────────
@@ -39,7 +41,7 @@ def map_index(
 
     path      directory to scan (default: current directory)
     depth     2 = definitions + links (default);  3 = also vars/params
-    map_file  output path (default: <path>/.svitovyd/map.txt)
+    map_file  output path (default: <path>/.svitovyd/<folder name>/map.txt)
     """
     try:
         root = os.path.abspath(path)
@@ -47,7 +49,7 @@ def map_index(
             return f"ERROR: not a directory: {root}"
 
         depth = max(2, min(depth, 3))
-        out_path = map_file or _MAP_FILE or os.path.join(root, ".svitovyd", "map.txt")
+        out_path = map_file or _MAP_FILE or layout.map_path(root)
         os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
 
         map_text = build_map(root, depth, map_path=out_path)
@@ -195,7 +197,7 @@ def map_idiff(
 # ── helpers ────────────────────────────────────────────────────────────────────
 
 def _resolve_map(map_file: str) -> str:
-    path = map_file or _MAP_FILE
+    path = map_file or _MAP_FILE or layout.default_map(".")
     if not os.path.exists(path):
         raise FileNotFoundError(
             f"Map file not found: {path}\n"
@@ -212,16 +214,18 @@ def main():
     parser = argparse.ArgumentParser(prog="svitovyd-mcp")
     parser.add_argument("--http", action="store_true",
                         help="HTTP/SSE transport instead of stdio")
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--bind", dest="bind", default=None, metavar="ADDR",
+                        help="where the HTTP server listens: 127.0.0.1 = this computer only (default), "
+                             "0.0.0.0 = the network; else \"bind\" in ~/.svitovyd/config.json")
     parser.add_argument("--port", type=int, default=8766)
     parser.add_argument("--map-file", default=None,
-                        help="Default map file for all tools (default: .svitovyd/map.txt)")
+                        help="Default map file for all tools (default: .svitovyd/<name>/map.txt of the folder)")
     args = parser.parse_args()
 
     if args.map_file:
         _MAP_FILE = args.map_file
 
-    print(f"[svitovyd] map file: {_MAP_FILE}", file=sys.stderr, flush=True)
+    print(f"[svitovyd] map file: {_MAP_FILE or layout.default_map('.')}", file=sys.stderr, flush=True)
 
     if args.http:
         try:
@@ -230,11 +234,22 @@ def main():
             print("HTTP transport requires uvicorn: pip install svitovyd[http]",
                   file=sys.stderr)
             sys.exit(1)
-        print(f"[svitovyd] MCP server — http://{args.host}:{args.port}/sse",
-              file=sys.stderr, flush=True)
+        from .netguard import Guard
+        guard = Guard("svitovyd", Path.home() / ".svitovyd")
+        host = guard.bind(args.bind)
+        mcp.settings.host, mcp.settings.port = host, args.port
+        mcp.settings.transport_security = guard.mcp_security(host)   # Host / Origin: DNS rebinding
+        print(f"[svitovyd] MCP server — http://{host}:{args.port}/sse", file=sys.stderr, flush=True)
+        if host in ("127.0.0.1", "localhost", "::1"):
+            print(f"  only this computer can call it; --bind 0.0.0.0 (or \"bind\" in {guard.path}) "
+                  f"opens it to the network", file=sys.stderr, flush=True)
+        else:
+            print(f"  WARNING: open to the network with no password — anyone there can call its tools; "
+                  f"a name it is called by beside its addresses goes into allowed_hosts in {guard.path}",
+                  file=sys.stderr, flush=True)
         print(f"Connect:  /mcp connect svitovyd http://<host>:{args.port}/sse",
               file=sys.stderr, flush=True)
-        mcp.run(transport="sse", host=args.host, port=args.port)
+        mcp.run(transport="sse")      # mcp >= 1.x: host / port are settings, not run() arguments
     else:
         mcp.run()
 
